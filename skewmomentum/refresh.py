@@ -1,13 +1,16 @@
 """Update zembihf.xyz from this project: new market data, backtest, pages, guarded publish, live check.
 
-  python3 refresh.py [--dry-run]        needs AWS_Key / AWS_Pass (used by deploy.py)
+  python3 refresh.py [--dry-run] [--new-strategy]        needs AWS_Key / AWS_Pass (used by deploy.py)
+
+Steps: mix_data.py (Deribit data), mix_report.py (backtest and pages), deploy.py. --new-strategy skips the year-to-date check once, when the owner replaces the strategy.
 
 Publishes only if the data is complete and current, no other strategy's card would change, and year to date moves by
 less than 15 points. Otherwise the site stays as it was. The last line is "SKEW MOMENTUM OK: ..." or "... FAILED: ...".
-Run it after 09:00 UTC: the 08:00 candle is then complete, and a monthly roll (last Friday, 08:00 UTC) is booked the same day.
+Run it after 09:00 UTC: the 08:00 check of that day is then in the data. Trades of the 08:00 version since the last published update are printed as "TRADE: ...".
 The guard is the one in StrategiesCoordinator/desk.py, which refreshed this card until 30 Dec 2026.
 """
 import datetime as dt
+import gzip
 import html
 import json
 import os
@@ -52,17 +55,20 @@ def percent(s):
 
 
 def check_data():
-    """report.py carries old DVOL and funding forward without a warning, so check every file's last row here."""
-    now = dt.datetime.now(dt.timezone.utc)
-    for f in ("eth_hourly.csv", "dvol_hourly.csv", "funding_hourly.csv"):
-        last = dt.datetime.fromisoformat((ROOT / "data" / f).read_text().rstrip().rsplit("\n", 1)[1].split(",")[0])
-        if now - last > dt.timedelta(hours=3):
-            raise RuntimeError(f"HELD: {f} ends {last:%Y-%m-%d %H:%M}")
-    from fetch_data import monthly_expiries
-    roll = max(e for e in monthly_expiries(now.date()) if dt.datetime(e.year, e.month, e.day, 9, tzinfo=dt.timezone.utc) <= now)
-    for f in ("atm_quotes.csv", "otmcall_trades.csv"):
-        if f"\n{roll}," not in (ROOT / "data" / f).read_text():
-            raise RuntimeError(f"HELD: {f} has no trades for the {roll} roll")
+    """mix_data.py stops on gaps; check here that what it wrote is current, for both coins and for the option quotes of the last full Friday."""
+    now, live_dir = dt.datetime.now(dt.timezone.utc), ROOT / "data" / "live"
+    last = {}
+    for line in gzip.open(live_dir / "perps_2h.csv.gz", "rt").read().splitlines()[1:]:
+        t, coin = line.split(",")[:2]
+        last[coin] = max(last.get(coin, ""), t)
+    for coin in ("ETH", "BTC"):
+        t = dt.datetime.fromisoformat(last[coin]).replace(tzinfo=dt.timezone.utc)
+        if now - t > dt.timedelta(hours=3):
+            raise RuntimeError(f"HELD: {coin} prices end {t:%Y-%m-%d %H:%M}")
+    d = (now - dt.timedelta(hours=14, minutes=5)).date()
+    friday = d - dt.timedelta(days=(d.weekday() - 4) % 7)
+    if friday > dt.date(2026, 12, 30) and f"\n{friday}," not in (live_dir / "option_quotes_weekly.csv").read_text():      # the tested history ends on 30 Dec 2026
+        raise RuntimeError(f"HELD: no option quotes for Friday {friday}")
 
 
 def guard():
@@ -78,15 +84,15 @@ def guard():
     if len(page) < 0.9 * len(live_page):
         raise RuntimeError("HELD: the home page would lose more than 10% of its size")
     p, q = percent(a[CARD][1]), percent(b[CARD][1])
-    if p is not None and q is not None and abs(p - q) > 15 and dt.date.today().timetuple().tm_yday > 10:   # year to date restarts in January
+    if p is not None and q is not None and abs(p - q) > 15 and "--new-strategy" not in sys.argv and dt.date.today().timetuple().tm_yday > 10:   # year to date restarts in January
         raise RuntimeError(f"HELD: year to date would jump from {a[CARD][1]} to {b[CARD][1]}")
     return a[CARD], b[CARD]
 
 
 def main():
-    step("fetch_data.py")
+    step("mix_data.py")
     check_data()
-    step("report.py")
+    step("mix_report.py")
     step("deploy.py", "--dry-run")
     try:
         old, new = guard()
@@ -96,7 +102,8 @@ def main():
         time.sleep(90)
         step("deploy.py", "--dry-run")
         old, new = guard()
-    asof = json.loads((ROOT / "site" / "data" / "skewmomentum_status.json").read_text())["asof"]
+    status, before = json.loads((ROOT / "site" / "data" / "skewmomentum_status.json").read_text()), json.loads(live("data/skewmomentum_status.json"))["asof"]
+    asof = status["asof"]
     if "--dry-run" not in sys.argv:
         step("deploy.py")
         for _ in range(12):
@@ -106,6 +113,11 @@ def main():
         else:
             raise RuntimeError("published, but the live site does not show it after 2 minutes")
     print(f"signal was: {old[0]}")
+    if status.get("note"):
+        print(f"NOTE: {status['note']}")
+    for e in reversed(status["events"]):
+        if e["time"] > before[:16]:
+            print(f"TRADE: {e['time']} UTC {e['text']}")
     print(f"SKEW MOMENTUM {'DRY RUN ' if '--dry-run' in sys.argv else ''}OK: as of {asof} | YTD {new[1]} | {new[0]} | {new[2]}")
 
 

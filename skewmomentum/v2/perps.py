@@ -21,8 +21,13 @@ def run(o, hour):
     return pd.DataFrame(dict(pnl=pnl, position=p * S), o.index[i].normalize())
 
 
+def months(x):
+    """P&L per month, complete months only (every day present)."""
+    g = x.groupby(x.index.to_period("M")).agg(["sum", "count"]); return g["sum"][g["count"] == g.index.days_in_month]
+
+
 def stats(x):
-    g = x.groupby([x.index.year, x.index.month]).sum()[1:-1]; c = x.cumsum()
+    g = months(x); c = x.cumsum()
     return "month %7.0f  Sharpe %5.2f  deepest fall %8.0f  worst month %8.0f  up months %3.0f%%" % (g.mean(), g.mean() / g.std() * math.sqrt(12), (c - c.cummax().clip(lower=0)).min(), g.min(), 100 * (g > 0).mean())
 
 

@@ -111,12 +111,12 @@ def trend(name, lookbacks=CFG["lookbacks"], notional=BASE, perp_cost=CFG["perp_c
     return pd.DataFrame(out).set_index("date")
 
 
-def monthly(x, a="2021-12-01", b=None): x = x.loc[a:b]; return x.groupby([x.index.year, x.index.month]).sum()[1:-1]
+def monthly(x, a="2021-12-01", b=None): x = x.loc[a:b]; g = x.groupby(x.index.to_period("M")).agg(["sum", "count"]); return g["sum"][g["count"] == g.index.days_in_month]  # complete months only
 
 
 def stats(x, a=None, b=None):
     """Average full month, Sharpe (monthly, annualised), deepest fall from a peak, worst month."""
-    x = x.loc[a:b]; g = x.groupby([x.index.year, x.index.month]).sum()[1:-1]; c = x.cumsum(); return dict(avg=g.mean(), sharpe=g.mean() / g.std() * math.sqrt(12), dd=(c - c.cummax().clip(lower=0)).min(), worst=g.min(), up=(g > 0).mean(), n=len(g))
+    x = x.loc[a:b]; g = monthly(x, None); c = x.cumsum(); return dict(avg=g.mean(), sharpe=g.mean() / g.std() * math.sqrt(12), dd=(c - c.cummax().clip(lower=0)).min(), worst=g.min(), up=(g > 0).mean(), n=len(g))
 
 
 if __name__ == "__main__":

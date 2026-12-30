@@ -5,9 +5,9 @@ Same mechanism as DispersionForRetail/scripts/deploy_site.py (DefensiveBook):
                            inside index.html and the standalone RSC file index.txt, so React hydration keeps it
   strategies/index.html    Crypto tab button label, overview card, and the _CONTENT["impliedvol-premia"] description block
   Strategies/SkewMomentum/{,status/}index.html, Strategies/ImpliedVolETH/index.html (redirect to the new page)
-  data/skewmomentum.json, data/skewmomentum_status.json, data/skewmomentum_trades.csv, data/strategy_desk.json
+  data/skewmomentum.json, data/skewmomentum_status.json, data/skewmomentum_trades.csv, data/skewmomentum_vol.csv, data/strategy_desk.json
 Then a CloudFront invalidation of /* and a check through the CDN. Every overwritten object is backed up to site/backup/.
-Usage: python3 report.py && python3 deploy.py --dry-run   (writes to $DEPLOY_DRY_DIR)   then python3 deploy.py"""
+Usage: python3 mix_report.py && python3 deploy.py --dry-run   (writes to $DEPLOY_DRY_DIR)   then python3 deploy.py"""
 import datetime as dt
 import json
 import os
@@ -60,7 +60,7 @@ perf = ST["perf"]
 
 
 def fmt(v):
-    return "–" if v is None else ("+" if v >= 0 else "−") + f"{abs(v):.1f}%"
+    return "–" if v is None else ("" if round(abs(v), 1) == 0 else "+" if v > 0 else "−") + f"{abs(v):.1f}%"
 
 
 # ---------------- main-page card (one tree rendered as HTML and as React Server Components JSON)
@@ -91,13 +91,13 @@ asof_date = dt.date.fromisoformat(ST["asof"][:10])
 asof_js = asof_date.strftime("%b %-d, %Y")
 ytd = perf["YTD"]["pct"]
 col = "text-vr-green" if ytd >= 0 else "text-vr-red"
-note = f"MTD {fmt(perf['MTD']['pct'])} · QTD {fmt(perf['QTD']['pct'])} · marked {ST['asof'][:10]} · next roll {ST['monthly']['next_roll']} · "
+note = f"MTD {fmt(perf['MTD']['pct'])} · QTD {fmt(perf['QTD']['pct'])} · marked {ST['asof'][:10]} · " + (f"options expire {ST['next_expiry']} · " if ST["next_expiry"] else "")
 CARD_CLASS = "rounded-2xl border border-vr-border bg-vr-card p-7 flex flex-col"
 CARD = el("div", {"className": CARD_CLASS}, [
     el("div", {"className": "flex items-start justify-between gap-3 mb-1"}, [
         el("a", {"href": "/Strategies/SkewMomentum/", "className": "font-serif text-2xl font-bold text-vr-text hover:text-vr-gold transition-colors min-w-0"}, "Skew Momentum"),
         el("span", {"className": "text-vr-faint text-[10px] font-semibold tracking-widest uppercase shrink-0 mt-1"}, "Crypto")]),
-    el("div", {"className": "text-vr-faint text-xs uppercase tracking-wide mb-6"}, "Short ETH downside skew · long upside wings · monthly momentum"),
+    el("div", {"className": "text-vr-faint text-xs uppercase tracking-wide mb-6"}, SM["subtitle"]),
     el("div", {"className": "mb-6"}, [
         el("div", {"className": "text-vr-muted text-[10px] font-semibold tracking-widest uppercase mb-2.5"}, "Current signals"),
         el("div", {"className": "flex items-center gap-2.5"}, [
@@ -177,7 +177,7 @@ cs = lst.rfind('<div class="card-hover', 0, i)
 ce = lst.find("</div>", lst.find('<span class="text-vr-gold text-xs font-semibold">View Strategy', i)) + len("</div>")
 ovc = f'''<div class="card-hover cursor-pointer rounded-2xl border border-vr-gold bg-gradient-to-b from-vr-gold/8 to-vr-card p-7 flex flex-col" onclick="loadStrategy('impliedvol-premia',document.querySelector('[data-strategy=impliedvol-premia]'))">
       <div class="font-serif text-2xl font-bold text-vr-text mb-1">Skew Momentum</div>
-      <div class="text-vr-faint text-xs uppercase tracking-wide mb-4">Short ETH downside skew · long upside wings · monthly momentum</div>
+      <div class="text-vr-faint text-xs uppercase tracking-wide mb-4">{SM['subtitle']}</div>
       <div class="grid grid-cols-2 gap-3 mb-5 flex-1">
         <div><div class="font-serif text-xl font-bold text-vr-gold">+{S['avg_month'] / 150000 * 100:.1f}%</div><div class="text-vr-faint text-xs">Avg / Month (of $150k)</div></div>
         <div><div class="font-serif text-xl font-bold text-vr-gold">{S['sharpe']:.2f}</div><div class="text-vr-faint text-xs">Sharpe</div></div>
@@ -187,9 +187,9 @@ ovc = f'''<div class="card-hover cursor-pointer rounded-2xl border border-vr-gol
       <span class="text-vr-gold text-xs font-semibold">View Strategy &#8594;</span>
     </div>'''
 lst = lst[:cs] + ovc + lst[ce:]
-desc = (f"Sells the expensive part of the ETH option market, crash protection 20% below spot, buys the cheap part, upside calls, and lets a monthly "
-        f"trend rule pick which at-the-money option to sell. Weekly put ladder plus a monthly momentum sleeve on one Derive account, sized by implied volatility. "
-        f"Hour-by-hour backtest {S['start'][:4]}&ndash;{S['end'][:4]} on a $150k account: {S['annual_pct']:.0f}% a year, Sharpe {S['sharpe']:.2f}, "
+desc = (f"Follows the trend of ETH and BTC with half the usual perpetual future, and uses options for the other half: a bought call 10% above the price, "
+        f"paid for by a sold put 10% below it, kept to expiry. The signal is checked once a day, and sizes shrink when implied volatility is high. "
+        f"Simulated {S['start'][:4]}&ndash;{S['end'][:4]} on a $150k account: {S['annual_pct']:.0f}% a year, Sharpe {S['sharpe']:.2f}, "
         f"largest drawdown ${abs(S['max_dd']) / 1000:.0f}k. <a href=\"/Strategies/SkewMomentum/status/\" class=\"text-vr-gold\">What is on now &#8594;</a>")
 block = ('<div class="mb-10"><div class="flex items-center gap-2 mb-4"><span class="w-6 h-px bg-vr-gold"></span><span class="text-vr-gold text-xs font-semibold tracking-widest uppercase">Crypto Strategy</span></div>'
          '<h1 class="font-serif text-4xl md:text-5xl font-bold text-vr-text mb-4">Skew Momentum</h1><p class="text-vr-muted text-lg max-w-2xl leading-relaxed">' + desc + '</p></div>'
@@ -197,7 +197,7 @@ block = ('<div class="mb-10"><div class="flex items-center gap-2 mb-4"><span cla
          'onload="try{var d=this.contentWindow.document;this.style.height=(d.documentElement.scrollHeight+32)+&#39;px&#39;}catch(e){}"></iframe>')
 cm = re.search(r"// 2026-09-20: ImpliedVol Premia \(crypto\).*?\n(?=_CONTENT\[\"impliedvol-premia\"\])", lst, re.S)
 if cm:
-    lst = lst[:cm.start()] + f"// {ST['asof'][:10]}: Skew Momentum (replaces ImpliedVol Premia, crypto). Pages: /Strategies/SkewMomentum/ (+status/), data at /data/skewmomentum*.json.\n// Rendered by BasisAnalysisByDeriveAPI skewmomentum/report.py + deploy.py.\n" + lst[cm.end():]
+    lst = lst[:cm.start()] + f"// {ST['asof'][:10]}: Skew Momentum (replaces ImpliedVol Premia, crypto). Pages: /Strategies/SkewMomentum/ (+status/), data at /data/skewmomentum*.json.\n// Rendered by SkewMomentum_ETH skewmomentum/mix_report.py + deploy.py.\n" + lst[cm.end():]
 bm = re.search(r'_CONTENT\["impliedvol-premia"\] = \'.*?\';\n(_CONTENT\["skew-momentum"\] = _CONTENT\["impliedvol-premia"\];\n)?', lst, re.S)
 assert bm, "description block not found"
 lst = lst[:bm.start()] + "_CONTENT[\"impliedvol-premia\"] = '" + block + "';\n_CONTENT[\"skew-momentum\"] = _CONTENT[\"impliedvol-premia\"];\n" + lst[bm.end():]
@@ -213,6 +213,7 @@ put("Strategies/ImpliedVolETH/index.html", '<!DOCTYPE html><html lang="en"><head
 put("data/skewmomentum.json", (SITE / "data" / "skewmomentum.json").read_text(), "application/json")
 put("data/skewmomentum_status.json", (SITE / "data" / "skewmomentum_status.json").read_text(), "application/json")
 put("data/skewmomentum_trades.csv", (SITE / "data" / "skewmomentum_trades.csv").read_text(), "text/csv; charset=utf-8")
+put("data/skewmomentum_vol.csv", (SITE / "data" / "skewmomentum_vol.csv").read_text(), "text/csv; charset=utf-8")
 feed = json.loads(get("data/strategy_desk.json"))
 feed.setdefault("strategies", {}).pop(OLD_ID, None)
 feed["strategies"][NEW_ID] = {"status": "awaiting", "signal": {"text": ST["signal_text"], "as_of": ST["asof"][:10] + "T15:00:00+00:00"}}
