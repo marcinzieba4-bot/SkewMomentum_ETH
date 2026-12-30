@@ -4,6 +4,7 @@ Two-month options, no ladder, no single roll date. Rules are in the docstring of
 
     python3 model.py     # summary: ETH, BTC, both, and the same signal in plain perps
     python3 checks.py    # tenor, cost, luck and stress checks, about 20 seconds
+    python3 perps.py     # perps only from May 2019, a few seconds
 
 | Dec 2021 - Dec 2026, $150k account | average month | Sharpe | drawdown | loss if prices fall 40% at once, worst day |
 |---|---|---|---|---|
@@ -13,6 +14,9 @@ Two-month options, no ladder, no single roll date. Rules are in the docstring of
 | the same signal in perps only, same volatility | 2,763 | 0.74 | -40,345 | -77,000 |
 
 - **The options add nothing over the trend signal.** The book has a 0.88 correlation with the perps-only version and does worse.
+- **08:00 UTC is the luckiest hour for perps.** The table checks prices at 08:00. `perps.py` averages 12 check times: 2,351 a month, Sharpe
+  0.65, drawdown -40,966 since Dec 2021 (single hours: Sharpe 0.45 to 0.74). Four checks a day narrow that to 0.62 to 0.67. May 2019 to
+  Mar 2021, not used before: 10,640 a month, Sharpe 2.02, in a strong bull market. The options version was only tested at 08:00.
 - Length: option costs at 1 vol point are $563 a month at 60 days against about $950 at 21 days. Month-ends are listed 92 days ahead, so
   60 days works from any weekday. On the design half (to May 2024) 60 days beat 30, 90 and 21. After it, 21 days was better.
   Over the whole period 60 days is ahead once a fill costs more than about 2 vol points.
@@ -22,4 +26,4 @@ Two-month options, no ladder, no single roll date. Rules are in the docstring of
 - Vols: one surface fitted on 370,000 Deribit trades (Nov 2024 - Dec 2026). Real ETH quotes were 8% lower in 2022 and 6% lower in 2023;
   that cut is applied to ETH and, without data, to BTC. The first v2 result (1,578 a month, Sharpe 0.58) did not have it for BTC.
 - The period from June 2024 is not a clean test: it had been looked at before these changes.
-- `data/` is a fixed export to 30 Dec 2026: 08:00 price, DVOL, funding. Nothing refreshes it yet.
+- `data/` is a fixed export to 30 Dec 2026: 08:00 price, DVOL, funding, and the same every two hours for `perps.py`. Nothing refreshes it yet.
