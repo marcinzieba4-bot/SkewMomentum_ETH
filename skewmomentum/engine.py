@@ -89,7 +89,8 @@ def load():
     eth["dvol"] = dv.reindex(eth.index).ffill() / 100
     eth["funding"] = fu.reindex(eth.index).fillna(0.0)
     q = pd.read_csv(DATA / "atm_quotes.csv", parse_dates=["sell_date", "expiry"]).sort_values("sell_date").reset_index(drop=True)
-    tr = pd.read_csv(DATA / "otmcall_trades.csv", parse_dates=["sell_date"])
+    tr = pd.read_csv(DATA / "otmcall_trades.csv")
+    tr["sell_date"] = pd.to_datetime(tr.sell_date, format="mixed")   # parse_dates leaves mixed formats as text, which match no roll
     sched = {}
     for i in range(1, len(q)):
         r, p = q.iloc[i], q.iloc[i - 1]
