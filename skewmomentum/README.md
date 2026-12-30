@@ -7,11 +7,12 @@ plus bought ATM puts and 10% calls at 1/6 size) and a monthly "3c" sleeve that s
 call plus a 10% call wing (with a breakout perp hedge) after a down month. Sizes scale with 65% / implied vol.
 Base sizes on $150k: ladder $432k of short puts, monthly $262k. Rules and costs are in the docstring of `engine.py`.
 
-Refresh the site (needs `AWS_Key` / `AWS_Pass` in the environment):
+Update the site (needs `AWS_Key` / `AWS_Pass` in the environment; the scheduled task "Skew Momentum: daily website update" does this at 09:09 UTC):
 
-    python3 fetch_data.py      # extend Deribit data to now
-    python3 report.py          # rerun the hourly backtest, rebuild site/*.html and site/data/*
-    python3 deploy.py --dry-run && python3 deploy.py   # upload to S3, invalidate CloudFront, verify
+    python3 refresh.py --dry-run   # new Deribit data, backtest, pages, compare with the live site
+    python3 refresh.py             # the same, then publish and check the live page
+
+It runs `fetch_data.py`, `report.py` and `deploy.py`, and leaves the site as it was if data is missing or another card would change.
 
 `liquidation_check.py`, `basis_projection.py`, `derive_portfolio.py` come from the tender-brahmagupta branch (Derive PM2 margin model).
 `site/backup/` holds the site files overwritten by each deploy (S3 versioning also keeps them).
